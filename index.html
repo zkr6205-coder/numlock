@@ -31,15 +31,32 @@
         </p>
       </div>
 
+      <!-- PANEL REKOR & STATUS HARIAN -->
+      <div class="record-strip">
+        <div class="record-card">
+          <small>Rekor Klasik</small>
+          <strong id="classicBestVal">Belum ada</strong>
+        </div>
+        <div class="record-card daily">
+          <small id="dailyDateLabel">Tantangan Harian</small>
+          <strong id="dailyStatusVal">Belum dimainkan</strong>
+          <span id="streakPill" class="streak-tag hidden">🔥 Runtun 1 hari</span>
+        </div>
+      </div>
+
       <ol class="guide-list">
         <li>Mainkan kartu untuk mengubah nilai <strong>X</strong> tepat sama dengan <strong>TARGET</strong>.</li>
         <li>Pakai kartu <strong>BLOK</strong> untuk menahan serangan saat mengakhiri giliran.</li>
-        <li>Tiap gerbang terbuka, pilih 1 kartu baru untuk memperkuat dekmu.</li>
+        <li>Mode <strong>Harian</strong>: semua pemain mendapat soal &amp; urutan kartu sama untuk menembus 5 gerbang.</li>
       </ol>
 
       <div class="start-actions">
-        <button id="startBtn" class="btn-primary btn-lg" type="button">Mulai Main</button>
-        <button id="tipsBtn" class="btn-secondary btn-lg" type="button" aria-expanded="false">Jenis Kartu</button>
+        <button id="classicBtn" class="btn-primary btn-lg" type="button">Main Klasik</button>
+        <button id="dailyBtn" class="btn-daily btn-lg" type="button">Tantangan Harian</button>
+      </div>
+
+      <div class="start-sub-actions">
+        <button id="tipsBtn" class="btn-secondary btn-sm" type="button" aria-expanded="false">Jenis Kartu</button>
       </div>
 
       <div id="tipsPanel" class="tips-panel hidden">
@@ -71,8 +88,10 @@
     <div id="gameView" class="game-view hidden">
       <header class="topbar">
         <div class="stat-group">
+          <div class="stat-pill mode" id="modeBadge">Klasik</div>
           <div class="stat-pill" id="stageBadge">Gerbang 1</div>
           <div class="stat-pill" id="lockBadge">Kunci: 1</div>
+          <div class="stat-pill" id="turnBadge">Gil. 1</div>
           <div class="stat-pill hp" id="hpBadge">HP 30/30</div>
           <div class="stat-pill block" id="blockBadge">Blok 0</div>
         </div>
@@ -121,12 +140,16 @@
 
   <div id="overlay" class="overlay hidden">
     <div class="modal">
+      <div id="overlayBadge" class="modal-badge hidden"></div>
       <h2 id="overlayTitle"></h2>
       <p id="overlayDesc"></p>
+      <div id="overlayStats" class="stats-grid hidden"></div>
+      <pre id="sharePreview" class="share-preview hidden"></pre>
       <div id="overlayCards" class="draft-grid"></div>
       <div class="modal-actions">
         <button id="overlayAction" class="btn-primary" type="button"></button>
         <button id="overlaySecondary" class="btn-secondary hidden" type="button"></button>
+        <button id="overlayTertiary" class="btn-secondary hidden" type="button"></button>
       </div>
     </div>
   </div>

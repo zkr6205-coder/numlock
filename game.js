@@ -1,3 +1,10 @@
+const DAILY_GOAL_STAGES = 5;
+const STORAGE_KEYS = {
+  sound: "numlock_sound",
+  classicBest: "numlock_best_stage",
+  daily: "numlock_daily_v1",
+};
+
 const CARDS = {
   add2:     { title: "+2",     sub: "Tambah 2",         cost: 1, type: "op",    calc: x => x + 2 },
   add5:     { title: "+5",     sub: "Tambah 5",         cost: 1, type: "op",    calc: x => x + 5 },
@@ -24,12 +31,19 @@ const el = {
   app: document.getElementById("app"),
   startScreen: document.getElementById("startScreen"),
   startSoundBtn: document.getElementById("startSoundBtn"),
-  startBtn: document.getElementById("startBtn"),
+  classicBestVal: document.getElementById("classicBestVal"),
+  dailyDateLabel: document.getElementById("dailyDateLabel"),
+  dailyStatusVal: document.getElementById("dailyStatusVal"),
+  streakPill: document.getElementById("streakPill"),
+  classicBtn: document.getElementById("classicBtn"),
+  dailyBtn: document.getElementById("dailyBtn"),
   tipsBtn: document.getElementById("tipsBtn"),
   tipsPanel: document.getElementById("tipsPanel"),
   gameView: document.getElementById("gameView"),
+  modeBadge: document.getElementById("modeBadge"),
   stageBadge: document.getElementById("stageBadge"),
   lockBadge: document.getElementById("lockBadge"),
+  turnBadge: document.getElementById("turnBadge"),
   hpBadge: document.getElementById("hpBadge"),
   blockBadge: document.getElementById("blockBadge"),
   soundBtn: document.getElementById("soundBtn"),
@@ -49,19 +63,196 @@ const el = {
   endTurnBtn: document.getElementById("endTurnBtn"),
   hand: document.getElementById("hand"),
   overlay: document.getElementById("overlay"),
+  overlayBadge: document.getElementById("overlayBadge"),
   overlayTitle: document.getElementById("overlayTitle"),
   overlayDesc: document.getElementById("overlayDesc"),
+  overlayStats: document.getElementById("overlayStats"),
+  sharePreview: document.getElementById("sharePreview"),
   overlayCards: document.getElementById("overlayCards"),
   overlayAction: document.getElementById("overlayAction"),
   overlaySecondary: document.getElementById("overlaySecondary"),
+  overlayTertiary: document.getElementById("overlayTertiary"),
 };
+
+// ===== TANGGAL LOKAL, GENERATOR ACAK (SEEDED), & PENYIMPANAN =====
+function getLocalDateKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function getPrevDateKey(dateKey) {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() - 1);
+  return getLocalDateKey(dt);
+}
+
+function formatDisplayDate(dateKey) {
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return `${d} ${months[m - 1] || ""} ${y}`;
+}
+
+function hashSeed(str) {
+  let h = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  return (h >>> 0) || 1;
+}
+
+function createRng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function getScopedRng(scope) {
+  if (state.mode === "daily" && state.dailyDateKey) {
+    return createRng(hashSeed(`numlock:${state.dailyDateKey}:${scope}`));
+  }
+  return Math.random;
+}
+
+function loadClassicBest() {
+  try {
+    const val = parseInt(localStorage.getItem(STORAGE_KEYS.classicBest) || "0", 10);
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function saveClassicBest(stage) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.classicBest, String(stage));
+  } catch (_) {}
+}
+
+function loadDailyStore() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.daily);
+    if (!raw) return { records: {}, lastWinDate: null, streak: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      records: parsed && typeof parsed.records === "object" && parsed.records ? parsed.records : {},
+      lastWinDate: parsed && typeof parsed.lastWinDate === "string" ? parsed.lastWinDate : null,
+      streak: parsed && Number.isFinite(parsed.streak) ? parsed.streak : 0,
+    };
+  } catch (_) {
+    return { records: {}, lastWinDate: null, streak: 0 };
+  }
+}
+
+function saveDailyStore(store) {
+  try {
+    const keys = Object.keys(store.records).sort();
+    while (keys.length > 14) {
+      const oldest = keys.shift();
+      delete store.records[oldest];
+    }
+    localStorage.setItem(STORAGE_KEYS.daily, JSON.stringify(store));
+  } catch (_) {}
+}
+
+function getActiveStreak(store, refDateKey = getLocalDateKey()) {
+  const yesterday = getPrevDateKey(refDateKey);
+  if (store.lastWinDate === refDateKey || store.lastWinDate === yesterday) {
+    return store.streak || 0;
+  }
+  return 0;
+}
+
+function recordClassicResult() {
+  const prevBest = loadClassicBest();
+  const isNewBest = state.stagesCleared > 0 && state.stage > prevBest;
+  if (state.stage > prevBest) {
+    saveClassicBest(state.stage);
+  }
+  return isNewBest;
+}
+
+function recordDailyResult(won) {
+  const store = loadDailyStore();
+  const key = state.dailyDateKey;
+  const prev = store.records[key];
+  let isNewBest = false;
+
+  if (!prev) {
+    isNewBest = won || state.stagesCleared > 0;
+    store.records[key] = {
+      won,
+      bestCleared: state.stagesCleared,
+      reachedStage: state.stage,
+      bestTurns: state.totalTurns,
+      bestHp: state.hp,
+    };
+  } else {
+    const betterWin = won && (
+      !prev.won ||
+      state.totalTurns < prev.bestTurns ||
+      (state.totalTurns === prev.bestTurns && state.hp > prev.bestHp)
+    );
+    const betterLoss = !won && !prev.won && state.stagesCleared > prev.bestCleared;
+    if (betterWin || betterLoss) {
+      isNewBest = true;
+      store.records[key] = {
+        won: won || prev.won,
+        bestCleared: Math.max(prev.bestCleared, state.stagesCleared),
+        reachedStage: Math.max(prev.reachedStage, state.stage),
+        bestTurns: betterWin ? state.totalTurns : prev.bestTurns,
+        bestHp: betterWin ? state.hp : prev.bestHp,
+      };
+    }
+  }
+
+  if (won && store.lastWinDate !== key) {
+    store.streak = store.lastWinDate === getPrevDateKey(key) ? (store.streak || 0) + 1 : 1;
+    store.lastWinDate = key;
+  }
+
+  saveDailyStore(store);
+  return { isNewBest, streak: getActiveStreak(store, key) };
+}
+
+function updateRecordUI() {
+  const best = loadClassicBest();
+  el.classicBestVal.textContent = best > 0 ? `Gerbang ${best}` : "Belum ada";
+
+  const todayKey = getLocalDateKey();
+  el.dailyDateLabel.textContent = `Harian · ${formatDisplayDate(todayKey)}`;
+  const store = loadDailyStore();
+  const todayRec = store.records[todayKey];
+  if (!todayRec) {
+    el.dailyStatusVal.textContent = "Belum dimainkan";
+  } else if (todayRec.won) {
+    el.dailyStatusVal.textContent = `Selesai ${DAILY_GOAL_STAGES}/${DAILY_GOAL_STAGES} (${todayRec.bestTurns} gil.)`;
+  } else {
+    el.dailyStatusVal.textContent = `Terbaik ${todayRec.bestCleared}/${DAILY_GOAL_STAGES} gerbang`;
+  }
+
+  const streak = getActiveStreak(store, todayKey);
+  if (streak > 0) {
+    el.streakPill.textContent = `🔥 Runtun ${streak} hari`;
+    el.streakPill.classList.remove("hidden");
+  } else {
+    el.streakPill.classList.add("hidden");
+  }
+}
 
 // ===== SISTEM AUDIO (Web Audio API, tanpa file MP3) =====
 let audioCtx = null;
 let soundEnabled = true;
 
 try {
-  const saved = localStorage.getItem("numlock_sound");
+  const saved = localStorage.getItem(STORAGE_KEYS.sound);
   if (saved === "0") soundEnabled = false;
 } catch (_) {}
 
@@ -140,6 +331,12 @@ const sfx = {
     playTone({ freq: 659.25, duration: 0.28, type: "sine", gain: 0.09, delay: 0.04 });
     playTone({ freq: 783.99, duration: 0.34, type: "triangle", gain: 0.09, delay: 0.08 });
   },
+  victory() {
+    const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    chord.forEach((f, i) => {
+      playTone({ freq: f, duration: 0.32, type: i % 2 === 0 ? "triangle" : "sine", gain: 0.1, delay: i * 0.075 });
+    });
+  },
   enemyHit() {
     playTone({ freq: 155, endFreq: 52, duration: 0.22, type: "sawtooth", gain: 0.12 });
     playTone({ freq: 110, endFreq: 44, duration: 0.18, type: "square", gain: 0.05 });
@@ -174,7 +371,7 @@ function updateSoundButtons() {
 function toggleSound() {
   soundEnabled = !soundEnabled;
   try {
-    localStorage.setItem("numlock_sound", soundEnabled ? "1" : "0");
+    localStorage.setItem(STORAGE_KEYS.sound, soundEnabled ? "1" : "0");
   } catch (_) {}
   updateSoundButtons();
   if (soundEnabled) sfx.toggle();
@@ -200,8 +397,9 @@ function showScreen(screen) {
   el.gameView.classList.toggle("hidden", isMenu);
 }
 
-// ===== EFEK VISUAL =====
+// ===== EFEK VISUAL & CLIPBOARD =====
 let pendingTimers = [];
+let copyResetId = null;
 let nextCardUid = 1;
 let newlyDrawnUids = new Set();
 
@@ -217,6 +415,10 @@ function schedule(fn, ms) {
 function clearPendingTimers() {
   pendingTimers.forEach(clearTimeout);
   pendingTimers = [];
+  if (copyResetId) {
+    clearTimeout(copyResetId);
+    copyResetId = null;
+  }
 }
 
 function triggerAnim(node, className) {
@@ -261,16 +463,58 @@ function spawnBurst(anchorEl, colors = ["#22c55e", "#86efac", "#38bdf8", "#fde68
   }
 }
 
+function copyTextFallback(text) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch (_) {}
+  ta.remove();
+  return ok;
+}
+
+async function copyShareText(btn) {
+  const text = state.shareText || "";
+  if (!text) return;
+
+  let copied = false;
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch (_) {
+      copied = copyTextFallback(text);
+    }
+  } else {
+    copied = copyTextFallback(text);
+  }
+
+  if (copyResetId) clearTimeout(copyResetId);
+  btn.textContent = copied ? "Tersalin!" : "Salin Manual di Atas";
+  if (copied) sfx.pick();
+  copyResetId = setTimeout(() => {
+    btn.textContent = "Salin Hasil";
+    copyResetId = null;
+  }, 2000);
+}
+
 // ===== LOGIKA UTAMA GAME =====
 let state = {
   phase: "menu",
   returnPhase: "playing",
+  mode: "classic",
 };
 
-function shuffle(arr) {
+function shuffle(arr, rng = Math.random) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -281,18 +525,50 @@ function clampX(val) {
   return clean === 0 ? 0 : clean;
 }
 
-function randInt(min, max) {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+function randInt(min, max, rng = Math.random) {
+  return Math.floor(rng() * (max - min + 1)) + min;
 }
 
-function generateTarget(stage, currentX) {
+function generateTarget(stage, currentX, rng = Math.random) {
   const min = Math.min(80, 10 + stage * 5);
   const max = Math.min(120, 20 + stage * 8);
   let t = currentX;
-  while (t === currentX) {
-    t = randInt(min, max);
+  let guard = 0;
+  while (t === currentX && guard < 20) {
+    t = randInt(min, max, rng);
+    guard += 1;
   }
-  return t;
+  return t === currentX ? currentX + 7 : t;
+}
+
+function buildShareText() {
+  const lines = [];
+  if (state.mode === "daily") {
+    const bar = Array.from(
+      { length: DAILY_GOAL_STAGES },
+      (_, i) => state.stageResults[i] || "⬜"
+    ).join("");
+    lines.push(`NumLock Harian (${formatDisplayDate(state.dailyDateKey)})`);
+    if (state.phase === "dailyWin") {
+      lines.push(`Selesai ${DAILY_GOAL_STAGES}/${DAILY_GOAL_STAGES} | ${state.totalTurns} giliran | HP ${state.hp}/${state.maxHp}`);
+    } else {
+      lines.push(`Tembus ${state.stagesCleared}/${DAILY_GOAL_STAGES} (gugur di G${state.stage}) | ${state.totalTurns} giliran`);
+    }
+    lines.push(bar);
+    if (state.phase === "dailyWin" && state.streak > 1) {
+      lines.push(`Runtun harian: ${state.streak} hari`);
+    }
+  } else {
+    const best = loadClassicBest();
+    lines.push("NumLock Klasik");
+    lines.push(`Mencapai Gerbang ${state.stage} (Rekor: ${best})`);
+    lines.push(`Terbuka: ${state.stagesCleared} | Kunci: ${state.locksBroken} | ${state.totalTurns} giliran`);
+  }
+
+  if (window.location.protocol.startsWith("http")) {
+    lines.push(window.location.href);
+  }
+  return lines.join("\n");
 }
 
 function goToMenu() {
@@ -301,22 +577,24 @@ function goToMenu() {
   state.phase = "menu";
   state.returnPhase = "playing";
   updateSoundButtons();
+  updateRecordUI();
   showScreen("menu");
   el.overlay.classList.add("hidden");
   el.overlayCards.innerHTML = "";
 }
 
-function startNewRun() {
+function startNewRun(mode = "classic") {
   getAudioCtx();
   sfx.start();
   closeTips();
-  resetGame();
+  resetGame(mode);
 }
 
 function requestMenu() {
   if (state.phase !== "playing" && state.phase !== "draft") return;
   const hasProgress =
     state.stage > 1 ||
+    state.totalTurns > 1 ||
     state.discardPile.length > 0 ||
     state.energy < state.maxEnergy ||
     state.hp < state.maxHp ||
@@ -341,13 +619,23 @@ function cancelMenu() {
   render();
 }
 
-function resetGame() {
+function resetGame(mode = "classic") {
   clearPendingTimers();
   newlyDrawnUids.clear();
   state = {
     phase: "playing",
     returnPhase: "playing",
+    mode,
+    dailyDateKey: mode === "daily" ? getLocalDateKey() : null,
     stage: 1,
+    totalTurns: 1,
+    stagesCleared: 0,
+    locksBroken: 0,
+    reshuffleCount: 0,
+    stageResults: [],
+    isNewBest: false,
+    streak: 0,
+    shareText: "",
     hp: 30,
     maxHp: 30,
     maxEnergy: 3,
@@ -371,11 +659,23 @@ function resetGame() {
 function startStage(stageNum) {
   clearPendingTimers();
   state.stage = stageNum;
+  if (stageNum > 1) {
+    state.totalTurns += 1;
+  }
   state.phase = "playing";
   state.block = 0;
   state.energy = state.maxEnergy;
+  state.reshuffleCount = 0;
 
-  if (stageNum === 1) {
+  const stageRng = getScopedRng(`stage:${stageNum}`);
+
+  if (state.mode === "daily") {
+    state.x = randInt(1, Math.min(5, 2 + stageNum), stageRng);
+    const isFinalBoss = stageNum === DAILY_GOAL_STAGES;
+    state.locksLeft = isFinalBoss || stageNum % 3 === 0 ? 2 : 1;
+    state.enemyAtk = 4 + Math.min(5, stageNum);
+    state.target = generateTarget(stageNum, state.x, stageRng);
+  } else if (stageNum === 1) {
     state.x = 1;
     state.target = 11;
     state.locksLeft = 1;
@@ -391,17 +691,19 @@ function startStage(stageNum) {
     state.locksLeft = 2;
     state.enemyAtk = 7;
   } else {
-    state.x = randInt(1, 5);
+    state.x = randInt(1, 5, stageRng);
     state.locksLeft = stageNum % 3 === 0 ? 2 : 1;
     state.enemyAtk = 5 + Math.floor(stageNum * 0.9);
-    state.target = generateTarget(stageNum, state.x);
+    state.target = generateTarget(stageNum, state.x, stageRng);
   }
 
-  state.drawPile = shuffle(state.masterDeck);
+  state.drawPile = shuffle(state.masterDeck, getScopedRng(`draw:${stageNum}`));
   state.hand = [];
   state.discardPile = [];
   drawCards(5);
-  state.log = `Gerbang ${stageNum} dimulai! Samakan X ke ${state.target}.`;
+
+  const stageLabel = state.mode === "daily" ? `${stageNum}/${DAILY_GOAL_STAGES}` : `${stageNum}`;
+  state.log = `Gerbang ${stageLabel} dimulai! Samakan X ke ${state.target}.`;
   render();
   triggerAnim(el.targetBox, "box-pop");
 }
@@ -411,7 +713,11 @@ function drawCards(count) {
     if (state.hand.length >= 9) break;
     if (state.drawPile.length === 0) {
       if (state.discardPile.length === 0) break;
-      state.drawPile = shuffle(state.discardPile);
+      state.reshuffleCount += 1;
+      state.drawPile = shuffle(
+        state.discardPile,
+        getScopedRng(`reshuffle:${state.stage}:${state.reshuffleCount}`)
+      );
       state.discardPile = [];
     }
     const cardId = state.drawPile.pop();
@@ -488,6 +794,7 @@ function playCard(handIndex) {
 
 function handleLockBroken() {
   state.phase = "celebrating";
+  state.locksBroken += 1;
   sfx.lockBreak();
   triggerAnim(el.currentBox, "box-exact");
   triggerAnim(el.targetBox, "box-exact");
@@ -495,13 +802,17 @@ function handleLockBroken() {
   spawnBurst(el.targetBox);
 
   if (state.locksLeft > 1) {
-    state.log = `TEPAT! Kunci pecah! Menyiapkan target berikutnya...`;
+    state.log = "TEPAT! Kunci pecah! Menyiapkan target berikutnya...";
     spawnFloatText(el.targetBox, "PECAH!", "good");
     render();
 
     schedule(() => {
       state.locksLeft -= 1;
-      state.target = generateTarget(state.stage, state.x);
+      state.target = generateTarget(
+        state.stage,
+        state.x,
+        getScopedRng(`lock:${state.stage}:${state.locksLeft}`)
+      );
       state.energy += 1;
       drawCards(1);
       state.phase = "playing";
@@ -513,6 +824,28 @@ function handleLockBroken() {
     return;
   }
 
+  state.stagesCleared += 1;
+  if (state.mode === "daily") {
+    state.stageResults.push("🟩");
+  }
+
+  if (state.mode === "daily" && state.stage >= DAILY_GOAL_STAGES) {
+    state.log = "BOSS HARIAN tumbang! Tantangan selesai!";
+    spawnFloatText(el.targetBox, "MENANG!", "good");
+    render();
+
+    schedule(() => {
+      const result = recordDailyResult(true);
+      state.isNewBest = result.isNewBest;
+      state.streak = result.streak;
+      state.phase = "dailyWin";
+      state.shareText = buildShareText();
+      sfx.victory();
+      render();
+    }, 750);
+    return;
+  }
+
   state.log = `Gerbang ${state.stage} terbuka! (+5 HP)`;
   spawnFloatText(el.targetBox, "TERBUKA!", "good");
   render();
@@ -520,7 +853,7 @@ function handleLockBroken() {
   schedule(() => {
     state.hp = Math.min(state.maxHp, state.hp + 5);
     state.phase = "draft";
-    state.draftOptions = shuffle(REWARD_POOL).slice(0, 3);
+    state.draftOptions = shuffle(REWARD_POOL, getScopedRng(`draft:${state.stage}`)).slice(0, 3);
     sfx.stageClear();
     render();
   }, 700);
@@ -563,9 +896,20 @@ function endTurn() {
 
   if (state.hp <= 0) {
     state.log = `Tumbang di Gerbang ${state.stage}.`;
+    if (state.mode === "daily") {
+      state.stageResults.push("🟥");
+    }
     render();
     schedule(() => {
+      if (state.mode === "daily") {
+        const result = recordDailyResult(false);
+        state.isNewBest = result.isNewBest;
+        state.streak = result.streak;
+      } else {
+        state.isNewBest = recordClassicResult();
+      }
       state.phase = "gameover";
+      state.shareText = buildShareText();
       sfx.gameOver();
       render();
     }, 620);
@@ -576,6 +920,7 @@ function endTurn() {
   render();
 
   schedule(() => {
+    state.totalTurns += 1;
     state.energy = state.maxEnergy;
     drawCards(5);
     state.phase = "playing";
@@ -632,6 +977,37 @@ function buildCardElement(cardId, options = {}) {
   return btn;
 }
 
+function renderStats(items) {
+  el.overlayStats.innerHTML = "";
+  items.forEach(({ label, value }) => {
+    const box = document.createElement("div");
+    box.className = "stat-box";
+    const s = document.createElement("small");
+    s.textContent = label;
+    const v = document.createElement("strong");
+    v.textContent = value;
+    box.append(s, v);
+    el.overlayStats.appendChild(box);
+  });
+  el.overlayStats.classList.remove("hidden");
+}
+
+function resetOverlayChrome() {
+  el.overlayBadge.className = "modal-badge hidden";
+  el.overlayBadge.textContent = "";
+  el.overlayStats.innerHTML = "";
+  el.overlayStats.classList.add("hidden");
+  el.sharePreview.textContent = "";
+  el.sharePreview.classList.add("hidden");
+  el.overlayCards.innerHTML = "";
+  el.overlayAction.className = "btn-primary";
+  el.overlayAction.onclick = null;
+  el.overlaySecondary.className = "btn-secondary hidden";
+  el.overlaySecondary.onclick = null;
+  el.overlayTertiary.className = "btn-secondary hidden";
+  el.overlayTertiary.onclick = null;
+}
+
 function render() {
   if (state.phase === "menu") {
     showScreen("menu");
@@ -640,11 +1016,23 @@ function render() {
   }
 
   showScreen("game");
-  el.stageBadge.textContent = `Gerbang ${state.stage}`;
+  const isDaily = state.mode === "daily";
+  el.modeBadge.textContent = isDaily ? "Harian" : "Klasik";
+  el.modeBadge.classList.toggle("daily", isDaily);
+  el.stageBadge.textContent = isDaily ? `Gerbang ${state.stage}/${DAILY_GOAL_STAGES}` : `Gerbang ${state.stage}`;
   el.lockBadge.textContent = `Kunci: ${state.locksLeft}`;
+  el.turnBadge.textContent = `Gil. ${state.totalTurns}`;
   el.hpBadge.textContent = `HP ${state.hp}/${state.maxHp}`;
   el.blockBadge.textContent = `Blok ${state.block}`;
-  el.enemyTitle.textContent = state.stage % 3 === 0 ? "MINI-BOSS" : "Gerbang Biasa";
+
+  if (isDaily && state.stage === DAILY_GOAL_STAGES) {
+    el.enemyTitle.textContent = "BOSS HARIAN";
+  } else if (state.stage % 3 === 0) {
+    el.enemyTitle.textContent = "MINI-BOSS";
+  } else {
+    el.enemyTitle.textContent = "Gerbang Biasa";
+  }
+
   el.enemyAtk.textContent = `Serang ${state.enemyAtk}`;
   el.currentX.textContent = state.x;
   el.targetVal.textContent = state.target;
@@ -671,9 +1059,7 @@ function render() {
   });
   newlyDrawnUids.clear();
 
-  el.overlayCards.innerHTML = "";
-  el.overlaySecondary.classList.add("hidden");
-  el.overlaySecondary.onclick = null;
+  resetOverlayChrome();
 
   if (state.phase === "draft") {
     el.overlay.classList.remove("hidden");
@@ -691,15 +1077,66 @@ function render() {
     });
     el.overlayAction.textContent = "Lewati & Lanjut";
     el.overlayAction.onclick = () => pickReward(null);
+  } else if (state.phase === "dailyWin") {
+    el.overlay.classList.remove("hidden");
+    el.overlayBadge.textContent = state.isNewBest
+      ? `🏆 Selesai • Rekor Harian Baru!`
+      : `✅ Tantangan Harian Selesai`;
+    el.overlayBadge.className = "modal-badge win";
+    el.overlayTitle.textContent = "5 Gerbang Tembus!";
+    el.overlayDesc.textContent = state.streak > 1
+      ? `Tantangan ${formatDisplayDate(state.dailyDateKey)} tuntas — runtun ${state.streak} hari!`
+      : `Tantangan ${formatDisplayDate(state.dailyDateKey)} berhasil dituntaskan.`;
+    renderStats([
+      { label: "Giliran", value: `${state.totalTurns}` },
+      { label: "Sisa HP", value: `${state.hp}/${state.maxHp}` },
+      { label: "Runtun", value: `${state.streak} hari` },
+    ]);
+    el.sharePreview.textContent = state.shareText;
+    el.sharePreview.classList.remove("hidden");
+    el.overlayAction.textContent = "Salin Hasil";
+    el.overlayAction.className = "btn-daily";
+    el.overlayAction.onclick = () => copyShareText(el.overlayAction);
+    el.overlaySecondary.textContent = "Main Ulang";
+    el.overlaySecondary.className = "btn-primary";
+    el.overlaySecondary.onclick = () => startNewRun("daily");
+    el.overlayTertiary.textContent = "Layar Awal";
+    el.overlayTertiary.className = "btn-secondary";
+    el.overlayTertiary.onclick = goToMenu;
   } else if (state.phase === "gameover") {
     el.overlay.classList.remove("hidden");
+    if (state.isNewBest) {
+      el.overlayBadge.textContent = isDaily ? "🏆 Rekor Harian Baru!" : "🏆 Rekor Klasik Baru!";
+      el.overlayBadge.className = "modal-badge";
+    }
     el.overlayTitle.textContent = "Permainan Berakhir";
-    el.overlayDesc.textContent = `Kamu berhasil menembus hingga Gerbang ${state.stage}.`;
-    el.overlayAction.textContent = "Main Lagi";
-    el.overlayAction.onclick = startNewRun;
-    el.overlaySecondary.textContent = "Layar Awal";
-    el.overlaySecondary.classList.remove("hidden");
-    el.overlaySecondary.onclick = goToMenu;
+    el.overlayDesc.textContent = isDaily
+      ? `Tantangan ${formatDisplayDate(state.dailyDateKey)} terhenti di Gerbang ${state.stage}/${DAILY_GOAL_STAGES}.`
+      : `Kamu mencapai Gerbang ${state.stage}.`;
+    renderStats(
+      isDaily
+        ? [
+            { label: "Terbuka", value: `${state.stagesCleared}/${DAILY_GOAL_STAGES}` },
+            { label: "Giliran", value: `${state.totalTurns}` },
+            { label: "Kunci", value: `${state.locksBroken}` },
+          ]
+        : [
+            { label: "Rekor", value: `G${loadClassicBest()}` },
+            { label: "Giliran", value: `${state.totalTurns}` },
+            { label: "Kunci", value: `${state.locksBroken}` },
+          ]
+    );
+    el.sharePreview.textContent = state.shareText;
+    el.sharePreview.classList.remove("hidden");
+    el.overlayAction.textContent = "Salin Hasil";
+    el.overlayAction.className = "btn-daily";
+    el.overlayAction.onclick = () => copyShareText(el.overlayAction);
+    el.overlaySecondary.textContent = "Main Lagi";
+    el.overlaySecondary.className = "btn-primary";
+    el.overlaySecondary.onclick = () => startNewRun(state.mode);
+    el.overlayTertiary.textContent = "Layar Awal";
+    el.overlayTertiary.className = "btn-secondary";
+    el.overlayTertiary.onclick = goToMenu;
   } else if (state.phase === "confirmMenu") {
     el.overlay.classList.remove("hidden");
     el.overlayTitle.textContent = "Kembali ke Layar Awal?";
@@ -707,7 +1144,7 @@ function render() {
     el.overlayAction.textContent = "Lanjut Main";
     el.overlayAction.onclick = cancelMenu;
     el.overlaySecondary.textContent = "Ya, ke Menu";
-    el.overlaySecondary.classList.remove("hidden");
+    el.overlaySecondary.className = "btn-secondary";
     el.overlaySecondary.onclick = goToMenu;
   } else {
     el.overlay.classList.add("hidden");
@@ -717,7 +1154,8 @@ function render() {
 document.addEventListener("pointerdown", () => getAudioCtx(), { once: true, passive: true });
 el.startSoundBtn.addEventListener("click", toggleSound);
 el.soundBtn.addEventListener("click", toggleSound);
-el.startBtn.addEventListener("click", startNewRun);
+el.classicBtn.addEventListener("click", () => startNewRun("classic"));
+el.dailyBtn.addEventListener("click", () => startNewRun("daily"));
 el.tipsBtn.addEventListener("click", toggleTips);
 el.menuBtn.addEventListener("click", requestMenu);
 el.endTurnBtn.addEventListener("click", endTurn);
