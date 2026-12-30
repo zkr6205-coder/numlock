@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NumLock — Deckbuilder Logika</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="app">
+    <header class="topbar">
+      <div class="stat-group">
+        <div class="stat-pill" id="stageBadge">Gerbang 1</div>
+        <div class="stat-pill" id="lockBadge">Kunci: 1</div>
+        <div class="stat-pill hp" id="hpBadge">HP 30/30</div>
+        <div class="stat-pill block" id="blockBadge">Blok 0</div>
+      </div>
+      <button id="soundBtn" class="stat-pill sound-btn" type="button" aria-pressed="true">
+        🔊 Suara
+      </button>
+    </header>
+
+    <section class="arena">
+      <div class="enemy-panel" id="enemyPanel">
+        <div class="enemy-meta">
+          <span id="enemyTitle">Gerbang Biasa</span>
+          <span class="atk-tag" id="enemyAtk">Serang 5</span>
+        </div>
+        <div class="number-row">
+          <div class="num-box current" id="currentBox">
+            <small>NILAI X</small>
+            <strong id="currentX">1</strong>
+          </div>
+          <div class="vs-arrow">→</div>
+          <div class="num-box target" id="targetBox">
+            <small>TARGET</small>
+            <strong id="targetVal">11</strong>
+          </div>
+        </div>
+        <div class="log-bar" id="log">Pilih kartu untuk menyamakan X dengan TARGET.</div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="pile-info">
+        <span class="energy-badge" id="energyBadge">⚡ 3/3</span>
+        <span class="pile-tag" id="drawCount">Tarik: 5</span>
+        <span class="pile-tag" id="discardCount">Buang: 0</span>
+        <span class="pile-tag" id="deckCount">Dek: 10</span>
+      </div>
+      <button id="endTurnBtn" class="btn-primary" type="button">Akhiri Giliran</button>
+    </section>
+
+    <section id="hand" class="hand"></section>
+  </main>
+
+  <div id="overlay" class="overlay hidden">
+    <div class="modal">
+      <h2 id="overlayTitle"></h2>
+      <p id="overlayDesc"></p>
+      <div id="overlayCards" class="draft-grid"></div>
+      <button id="overlayAction" class="btn-primary" type="button"></button>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
