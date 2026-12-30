@@ -22,11 +22,18 @@ const REWARD_POOL = ["add10", "mul3", "div2", "mod10", "neg", "sq", "set1", "blo
 
 const el = {
   app: document.getElementById("app"),
+  startScreen: document.getElementById("startScreen"),
+  startSoundBtn: document.getElementById("startSoundBtn"),
+  startBtn: document.getElementById("startBtn"),
+  tipsBtn: document.getElementById("tipsBtn"),
+  tipsPanel: document.getElementById("tipsPanel"),
+  gameView: document.getElementById("gameView"),
   stageBadge: document.getElementById("stageBadge"),
   lockBadge: document.getElementById("lockBadge"),
   hpBadge: document.getElementById("hpBadge"),
   blockBadge: document.getElementById("blockBadge"),
   soundBtn: document.getElementById("soundBtn"),
+  menuBtn: document.getElementById("menuBtn"),
   enemyPanel: document.getElementById("enemyPanel"),
   enemyTitle: document.getElementById("enemyTitle"),
   enemyAtk: document.getElementById("enemyAtk"),
@@ -46,6 +53,7 @@ const el = {
   overlayDesc: document.getElementById("overlayDesc"),
   overlayCards: document.getElementById("overlayCards"),
   overlayAction: document.getElementById("overlayAction"),
+  overlaySecondary: document.getElementById("overlaySecondary"),
 };
 
 // ===== SISTEM AUDIO (Web Audio API, tanpa file MP3) =====
@@ -95,6 +103,11 @@ function playTone({ freq, endFreq, duration = 0.12, type = "sine", gain = 0.11, 
 }
 
 const sfx = {
+  start() {
+    playTone({ freq: 392, endFreq: 440, duration: 0.11, type: "triangle", gain: 0.1 });
+    playTone({ freq: 523.25, duration: 0.14, type: "triangle", gain: 0.1, delay: 0.065 });
+    playTone({ freq: 659.25, duration: 0.2, type: "sine", gain: 0.09, delay: 0.13 });
+  },
   op(isUp) {
     playTone({
       freq: isUp ? 360 : 300,
@@ -149,10 +162,13 @@ const sfx = {
   },
 };
 
-function updateSoundButton() {
-  el.soundBtn.textContent = soundEnabled ? "🔊 Suara" : "🔇 Bisu";
-  el.soundBtn.classList.toggle("muted", !soundEnabled);
-  el.soundBtn.setAttribute("aria-pressed", String(soundEnabled));
+function updateSoundButtons() {
+  const label = soundEnabled ? "🔊 Suara" : "🔇 Bisu";
+  [el.startSoundBtn, el.soundBtn].forEach(btn => {
+    btn.textContent = label;
+    btn.classList.toggle("muted", !soundEnabled);
+    btn.setAttribute("aria-pressed", String(soundEnabled));
+  });
 }
 
 function toggleSound() {
@@ -160,8 +176,28 @@ function toggleSound() {
   try {
     localStorage.setItem("numlock_sound", soundEnabled ? "1" : "0");
   } catch (_) {}
-  updateSoundButton();
+  updateSoundButtons();
   if (soundEnabled) sfx.toggle();
+}
+
+function toggleTips() {
+  const willOpen = el.tipsPanel.classList.contains("hidden");
+  el.tipsPanel.classList.toggle("hidden", !willOpen);
+  el.tipsBtn.setAttribute("aria-expanded", String(willOpen));
+  el.tipsBtn.textContent = willOpen ? "Tutup Info" : "Jenis Kartu";
+  sfx.toggle();
+}
+
+function closeTips() {
+  el.tipsPanel.classList.add("hidden");
+  el.tipsBtn.setAttribute("aria-expanded", "false");
+  el.tipsBtn.textContent = "Jenis Kartu";
+}
+
+function showScreen(screen) {
+  const isMenu = screen === "menu";
+  el.startScreen.classList.toggle("hidden", !isMenu);
+  el.gameView.classList.toggle("hidden", isMenu);
 }
 
 // ===== EFEK VISUAL =====
@@ -226,7 +262,10 @@ function spawnBurst(anchorEl, colors = ["#22c55e", "#86efac", "#38bdf8", "#fde68
 }
 
 // ===== LOGIKA UTAMA GAME =====
-let state = {};
+let state = {
+  phase: "menu",
+  returnPhase: "playing",
+};
 
 function shuffle(arr) {
   const copy = [...arr];
@@ -256,11 +295,58 @@ function generateTarget(stage, currentX) {
   return t;
 }
 
+function goToMenu() {
+  clearPendingTimers();
+  newlyDrawnUids.clear();
+  state.phase = "menu";
+  state.returnPhase = "playing";
+  updateSoundButtons();
+  showScreen("menu");
+  el.overlay.classList.add("hidden");
+  el.overlayCards.innerHTML = "";
+}
+
+function startNewRun() {
+  getAudioCtx();
+  sfx.start();
+  closeTips();
+  resetGame();
+}
+
+function requestMenu() {
+  if (state.phase !== "playing" && state.phase !== "draft") return;
+  const hasProgress =
+    state.stage > 1 ||
+    state.discardPile.length > 0 ||
+    state.energy < state.maxEnergy ||
+    state.hp < state.maxHp ||
+    state.block > 0;
+
+  if (!hasProgress) {
+    sfx.op(false);
+    goToMenu();
+    return;
+  }
+
+  state.returnPhase = state.phase;
+  state.phase = "confirmMenu";
+  sfx.toggle();
+  render();
+}
+
+function cancelMenu() {
+  if (state.phase !== "confirmMenu") return;
+  state.phase = state.returnPhase || "playing";
+  sfx.toggle();
+  render();
+}
+
 function resetGame() {
   clearPendingTimers();
   newlyDrawnUids.clear();
   state = {
     phase: "playing",
+    returnPhase: "playing",
     stage: 1,
     hp: 30,
     maxHp: 30,
@@ -278,7 +364,7 @@ function resetGame() {
     draftOptions: [],
     log: "Pilih kartu untuk menyamakan X dengan TARGET.",
   };
-  updateSoundButton();
+  updateSoundButtons();
   startStage(1);
 }
 
@@ -316,8 +402,8 @@ function startStage(stageNum) {
   state.discardPile = [];
   drawCards(5);
   state.log = `Gerbang ${stageNum} dimulai! Samakan X ke ${state.target}.`;
-  triggerAnim(el.targetBox, "box-pop");
   render();
+  triggerAnim(el.targetBox, "box-pop");
 }
 
 function drawCards(count) {
@@ -420,9 +506,9 @@ function handleLockBroken() {
       drawCards(1);
       state.phase = "playing";
       state.log = `Kunci pecah! +1 Energi & tarik 1 kartu. Target baru: ${state.target}.`;
+      render();
       triggerAnim(el.targetBox, "box-pop");
       spawnFloatText(el.enemyPanel, "+1E +1K", "amber");
-      render();
     }, 650);
     return;
   }
@@ -547,6 +633,13 @@ function buildCardElement(cardId, options = {}) {
 }
 
 function render() {
+  if (state.phase === "menu") {
+    showScreen("menu");
+    el.overlay.classList.add("hidden");
+    return;
+  }
+
+  showScreen("game");
   el.stageBadge.textContent = `Gerbang ${state.stage}`;
   el.lockBadge.textContent = `Kunci: ${state.locksLeft}`;
   el.hpBadge.textContent = `HP ${state.hp}/${state.maxHp}`;
@@ -561,6 +654,7 @@ function render() {
   el.discardCount.textContent = `Buang: ${state.discardPile.length}`;
   el.deckCount.textContent = `Dek: ${state.masterDeck.length}`;
   el.endTurnBtn.disabled = state.phase !== "playing";
+  el.menuBtn.disabled = state.phase === "celebrating" || state.phase === "attacking";
   el.hand.classList.toggle("locked", state.phase !== "playing");
 
   el.hand.innerHTML = "";
@@ -578,6 +672,9 @@ function render() {
   newlyDrawnUids.clear();
 
   el.overlayCards.innerHTML = "";
+  el.overlaySecondary.classList.add("hidden");
+  el.overlaySecondary.onclick = null;
+
   if (state.phase === "draft") {
     el.overlay.classList.remove("hidden");
     el.overlayTitle.textContent = `Gerbang ${state.stage} Terbuka!`;
@@ -599,13 +696,29 @@ function render() {
     el.overlayTitle.textContent = "Permainan Berakhir";
     el.overlayDesc.textContent = `Kamu berhasil menembus hingga Gerbang ${state.stage}.`;
     el.overlayAction.textContent = "Main Lagi";
-    el.overlayAction.onclick = resetGame;
+    el.overlayAction.onclick = startNewRun;
+    el.overlaySecondary.textContent = "Layar Awal";
+    el.overlaySecondary.classList.remove("hidden");
+    el.overlaySecondary.onclick = goToMenu;
+  } else if (state.phase === "confirmMenu") {
+    el.overlay.classList.remove("hidden");
+    el.overlayTitle.textContent = "Kembali ke Layar Awal?";
+    el.overlayDesc.textContent = "Progres gerbang saat ini tidak disimpan.";
+    el.overlayAction.textContent = "Lanjut Main";
+    el.overlayAction.onclick = cancelMenu;
+    el.overlaySecondary.textContent = "Ya, ke Menu";
+    el.overlaySecondary.classList.remove("hidden");
+    el.overlaySecondary.onclick = goToMenu;
   } else {
     el.overlay.classList.add("hidden");
   }
 }
 
 document.addEventListener("pointerdown", () => getAudioCtx(), { once: true, passive: true });
+el.startSoundBtn.addEventListener("click", toggleSound);
 el.soundBtn.addEventListener("click", toggleSound);
+el.startBtn.addEventListener("click", startNewRun);
+el.tipsBtn.addEventListener("click", toggleTips);
+el.menuBtn.addEventListener("click", requestMenu);
 el.endTurnBtn.addEventListener("click", endTurn);
-resetGame();
+goToMenu();

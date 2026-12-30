@@ -8,50 +8,115 @@
 </head>
 <body>
   <main id="app">
-    <header class="topbar">
-      <div class="stat-group">
-        <div class="stat-pill" id="stageBadge">Gerbang 1</div>
-        <div class="stat-pill" id="lockBadge">Kunci: 1</div>
-        <div class="stat-pill hp" id="hpBadge">HP 30/30</div>
-        <div class="stat-pill block" id="blockBadge">Blok 0</div>
+    <!-- LAYAR AWAL -->
+    <section id="startScreen" class="start-screen">
+      <div class="start-top">
+        <span class="brand-pill">DECKBUILDER LOGIKA</span>
+        <button id="startSoundBtn" class="stat-pill sound-btn" type="button" aria-pressed="true">
+          🔊 Suara
+        </button>
       </div>
-      <button id="soundBtn" class="stat-pill sound-btn" type="button" aria-pressed="true">
-        🔊 Suara
-      </button>
-    </header>
 
-    <section class="arena">
-      <div class="enemy-panel" id="enemyPanel">
-        <div class="enemy-meta">
-          <span id="enemyTitle">Gerbang Biasa</span>
-          <span class="atk-tag" id="enemyAtk">Serang 5</span>
+      <div class="hero">
+        <div class="hero-preview" aria-hidden="true">
+          <span class="hero-chip current">X = 1</span>
+          <span class="hero-arrow">→</span>
+          <span class="hero-chip op">×2 · +9</span>
+          <span class="hero-arrow">→</span>
+          <span class="hero-chip target">11</span>
         </div>
-        <div class="number-row">
-          <div class="num-box current" id="currentBox">
-            <small>NILAI X</small>
-            <strong id="currentX">1</strong>
+        <h1 class="start-title">NumLock</h1>
+        <p class="start-desc">
+          Rangkai kartu operasi, samakan nilai <strong>X</strong> dengan <strong>TARGET</strong>, dan tembus gerbang sejauh mungkin.
+        </p>
+      </div>
+
+      <ol class="guide-list">
+        <li>Mainkan kartu untuk mengubah nilai <strong>X</strong> tepat sama dengan <strong>TARGET</strong>.</li>
+        <li>Pakai kartu <strong>BLOK</strong> untuk menahan serangan saat mengakhiri giliran.</li>
+        <li>Tiap gerbang terbuka, pilih 1 kartu baru untuk memperkuat dekmu.</li>
+      </ol>
+
+      <div class="start-actions">
+        <button id="startBtn" class="btn-primary btn-lg" type="button">Mulai Main</button>
+        <button id="tipsBtn" class="btn-secondary btn-lg" type="button" aria-expanded="false">Jenis Kartu</button>
+      </div>
+
+      <div id="tipsPanel" class="tips-panel hidden">
+        <div class="legend-grid">
+          <div class="legend-item op">
+            <strong>Operasi</strong>
+            <span>Tambah, kurang, dan kali (+2, -1, ×2, dll.)</span>
           </div>
-          <div class="vs-arrow">→</div>
-          <div class="num-box target" id="targetBox">
-            <small>TARGET</small>
-            <strong id="targetVal">11</strong>
+          <div class="legend-item logic">
+            <strong>Logika</strong>
+            <span>Efek khusus seperti ÷2, MOD 10, ±X, dan X²</span>
+          </div>
+          <div class="legend-item def">
+            <strong>Pertahanan</strong>
+            <span>Menambah Blok untuk meredam serangan musuh</span>
+          </div>
+          <div class="legend-item util">
+            <strong>Utilitas</strong>
+            <span>Menambah energi ekstra dan menarik kartu</span>
           </div>
         </div>
-        <div class="log-bar" id="log">Pilih kartu untuk menyamakan X dengan TARGET.</div>
+        <p class="tips-note">
+          Nilai <strong>X</strong> tidak di-reset saat ganti giliran, jadi kamu bisa menyicil langkah untuk target besar.
+        </p>
       </div>
     </section>
 
-    <section class="controls">
-      <div class="pile-info">
-        <span class="energy-badge" id="energyBadge">⚡ 3/3</span>
-        <span class="pile-tag" id="drawCount">Tarik: 5</span>
-        <span class="pile-tag" id="discardCount">Buang: 0</span>
-        <span class="pile-tag" id="deckCount">Dek: 10</span>
-      </div>
-      <button id="endTurnBtn" class="btn-primary" type="button">Akhiri Giliran</button>
-    </section>
+    <!-- ARENA PERMAINAN -->
+    <div id="gameView" class="game-view hidden">
+      <header class="topbar">
+        <div class="stat-group">
+          <div class="stat-pill" id="stageBadge">Gerbang 1</div>
+          <div class="stat-pill" id="lockBadge">Kunci: 1</div>
+          <div class="stat-pill hp" id="hpBadge">HP 30/30</div>
+          <div class="stat-pill block" id="blockBadge">Blok 0</div>
+        </div>
+        <div class="top-actions">
+          <button id="soundBtn" class="stat-pill sound-btn" type="button" aria-pressed="true">
+            🔊 Suara
+          </button>
+          <button id="menuBtn" class="stat-pill menu-btn" type="button">Menu</button>
+        </div>
+      </header>
 
-    <section id="hand" class="hand"></section>
+      <section class="arena">
+        <div class="enemy-panel" id="enemyPanel">
+          <div class="enemy-meta">
+            <span id="enemyTitle">Gerbang Biasa</span>
+            <span class="atk-tag" id="enemyAtk">Serang 5</span>
+          </div>
+          <div class="number-row">
+            <div class="num-box current" id="currentBox">
+              <small>NILAI X</small>
+              <strong id="currentX">1</strong>
+            </div>
+            <div class="vs-arrow">→</div>
+            <div class="num-box target" id="targetBox">
+              <small>TARGET</small>
+              <strong id="targetVal">11</strong>
+            </div>
+          </div>
+          <div class="log-bar" id="log">Pilih kartu untuk menyamakan X dengan TARGET.</div>
+        </div>
+      </section>
+
+      <section class="controls">
+        <div class="pile-info">
+          <span class="energy-badge" id="energyBadge">⚡ 3/3</span>
+          <span class="pile-tag" id="drawCount">Tarik: 5</span>
+          <span class="pile-tag" id="discardCount">Buang: 0</span>
+          <span class="pile-tag" id="deckCount">Dek: 10</span>
+        </div>
+        <button id="endTurnBtn" class="btn-primary" type="button">Akhiri Giliran</button>
+      </section>
+
+      <section id="hand" class="hand"></section>
+    </div>
   </main>
 
   <div id="overlay" class="overlay hidden">
@@ -59,7 +124,10 @@
       <h2 id="overlayTitle"></h2>
       <p id="overlayDesc"></p>
       <div id="overlayCards" class="draft-grid"></div>
-      <button id="overlayAction" class="btn-primary" type="button"></button>
+      <div class="modal-actions">
+        <button id="overlayAction" class="btn-primary" type="button"></button>
+        <button id="overlaySecondary" class="btn-secondary hidden" type="button"></button>
+      </div>
     </div>
   </div>
 
